@@ -238,11 +238,22 @@
     if (r && r.wake_time === (S.wakeTarget || '08:00') && !S.queue.length && isFinite(r.target_sleep_hours)) {
       var p = r.suggested_bedtime.split(':');
       return { ready: r.method !== 'default_8h', n: r.nights_logged, hours: r.target_sleep_hours,
-               bedMin: (+p[0]) * 60 + (+p[1]), need: r.nights_until_personalized };
+               bedMin: (+p[0]) * 60 + (+p[1]), need: r.nights_until_personalized,
+               source: r.method === 'default_8h' ? 'server-default' : 'model' };
     }
     var m = model();
     return { ready: m.ready, n: m.n, hours: m.hours, need: Math.max(0, MIN_NIGHTS - m.n),
-             bedMin: wakeTargetMin() - Math.round(m.hours * 12) * 5 };
+             bedMin: wakeTargetMin() - Math.round(m.hours * 12) * 5,
+             source: S.queue.length ? 'local-pending' : 'local' };
+  }
+  // Tells the user (and the team, while testing) which calculation produced the bedtime.
+  function sourceLabel(src) {
+    return ({
+      'model': 'Source: team model',
+      'server-default': 'Source: server default (8h, needs 5 nights)',
+      'local': 'Source: phone-only average (server not used)',
+      'local-pending': 'Source: phone-only average (uploading changes first)'
+    })[src];
   }
   function bucketAvg(list, keyFn, buckets) {
     return buckets.map(function (b) {
@@ -282,6 +293,7 @@
       '<input id="wakeT" type="time" value="' + esc(S.wakeTarget) + '"></div>' +
       '<p class="small muted">Set the same time on your iPhone’s Clock alarm. This app logs your night and learns from it.</p></div>';
     html += '<div class="card hi"><p class="eyebrow amber">' + (m.ready ? 'Tonight’s recommendation' : 'Starting point') + '</p>' +
+      '<p class="xs muted" id="recSource">' + esc(sourceLabel(m.source)) + '</p>' +
       '<p class="mid">Go to bed by ' + esc(bedBy) + '</p>' +
       '<div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       '<div class="stat"><span class="xs muted">Time asleep</span><b>' + fmtDur(m.hours * 60) + '</b></div>' +
