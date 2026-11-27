@@ -222,7 +222,7 @@
   }
 
   // ---------- model (baseline; the team model can replace this) ----------
-  var MIN_NIGHTS = 5, DEFAULT_HOURS = 8;
+  var MIN_NIGHTS = 5, DEFAULT_HOURS = 8, AVG_FROM_NIGHTS = 3;   // 0-2 nights: 8h default; 3-4: average of best; 5+: model
   function model() {
     var d = done();
     if (d.length < MIN_NIGHTS) return { ready: false, n: d.length, hours: DEFAULT_HOURS };
@@ -231,30 +231,51 @@
     var hrs = top.reduce(function (s, n) { return s + hoursOf(n); }, 0) / top.length;
     return { ready: true, n: d.length, hours: Math.min(10.5, Math.max(6, hrs)), top: top.length };
   }
+  // Average time asleep on your best-rated half of nights. Works with any number of nights
+  // (the model() baseline above only uses it from 5 nights on). null if nothing is logged.
+  function topAverage() {
+    var d = done(); if (!d.length) return null;
+    var sorted = d.slice().sort(function (a, b) { return b.rating - a.rating; });
+    var top = sorted.slice(0, Math.ceil(sorted.length / 2));
+    var hrs = top.reduce(function (s, n) { return s + hoursOf(n); }, 0) / top.length;
+    return { hours: Math.min(10.5, Math.max(6, hrs)), top: top.length, n: d.length };
+  }
   // What "Plan tonight" shows: the server's recommendation when we have one for the current
   // wake-up time and this phone's nights are all uploaded, otherwise the local baseline.
   function plan() {
-    var r = S.rec;
+    var r = S.rec, out;
     if (r && r.wake_time === (S.wakeTarget || '08:00') && !S.queue.length && isFinite(r.target_sleep_hours)) {
       var p = r.suggested_bedtime.split(':');
-      return { ready: r.method !== 'default_8h', n: r.nights_logged, hours: r.target_sleep_hours,
-               bedMin: (+p[0]) * 60 + (+p[1]), need: r.nights_until_personalized,
-               source: r.method === 'default_8h' ? 'server-default' : 'model' };
+      out = { ready: r.method !== 'default_8h', n: r.nights_logged, hours: r.target_sleep_hours,
+              bedMin: (+p[0]) * 60 + (+p[1]), need: r.nights_until_personalized, source: 'model' };
+    } else {
+      var m = model();
+      out = { ready: m.ready, n: m.n, hours: m.hours, need: Math.max(0, MIN_NIGHTS - m.n),
+              bedMin: wakeTargetMin() - Math.round(m.hours * 12) * 5,
+              source: S.queue.length ? 'local-pending' : 'local' };
     }
-    var m = model();
-    return { ready: m.ready, n: m.n, hours: m.hours, need: Math.max(0, MIN_NIGHTS - m.n),
-             bedMin: wakeTargetMin() - Math.round(m.hours * 12) * 5,
-             source: S.queue.length ? 'local-pending' : 'local' };
+    if (!out.ready) {
+      // Fewer than 5 nights: no model yet. With 0-2 nights show the 8-hour default; with 3-4 nights
+      // show the average of your best-rated nights. Both the Tonight and Insights tabs read this.
+      var e = topAverage(), pn = done().length;
+      out.n = pn; out.need = Math.max(0, MIN_NIGHTS - pn);
+      if (e && pn >= AVG_FROM_NIGHTS) { out.hours = e.hours; out.top = e.top; out.bedMin = wakeTargetMin() - Math.round(e.hours * 12) * 5; out.source = 'early'; }
+      else { out.hours = DEFAULT_HOURS; out.bedMin = wakeTargetMin() - DEFAULT_HOURS * 60; out.source = 'default'; }
+    }
+    return out;
   }
   // Tells the user (and the team, while testing) which calculation produced the bedtime.
   function sourceLabel(src) {
     return ({
       'model': 'Source: team model',
-      'server-default': 'Source: server default (8h, needs 5 nights)',
+      'early': 'Source: phone-only average of your nights so far (not the model)',
+      'default': 'Source: default of 8 hours (until you log ' + AVG_FROM_NIGHTS + ' nights)',
       'local': 'Source: phone-only average (server not used)',
       'local-pending': 'Source: phone-only average (uploading changes first)'
     })[src];
   }
+  // Shared wording for "log N more nights".
+  function moreNights(need) { return 'Log ' + need + ' more night' + (need === 1 ? '' : 's') + ' for a personal recommendation.'; }
   function bucketAvg(list, keyFn, buckets) {
     return buckets.map(function (b) {
       var xs = list.filter(function (n) { return b.test(keyFn(n)); });
@@ -297,8 +318,8 @@
       '<p class="mid">Go to bed by ' + esc(bedBy) + '</p>' +
       '<div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       '<div class="stat"><span class="xs muted">Time asleep</span><b>' + fmtDur(m.hours * 60) + '</b></div>' +
-      '<div class="stat"><span class="xs muted">Based on</span><b>' + (m.ready ? m.n + ' nights' : 'Default') + '</b></div></div>' +
-      (m.ready ? '' : '<p class="small soft">Log ' + m.need + ' more night' + (m.need === 1 ? '' : 's') + ' for a personal recommendation.</p>') + '</div>';
+      '<div class="stat"><span class="xs muted">Based on</span><b>' + (m.source === 'default' ? 'Default' : m.n + ' night' + (m.n === 1 ? '' : 's')) + '</b></div></div>' +
+      (m.ready ? '' : '<p class="small soft">' + (m.source === 'early' ? 'An early guess: the average time asleep on your ' + m.top + ' best-rated night' + (m.top === 1 ? '' : 's') + '. ' : '') + (m.need ? moreNights(m.need) : '') + '</p>') + '</div>';
     html += '<button class="btn" data-act="bed">Going to bed</button>';
     if (last) {
       html += '<div class="card"><div class="row"><h2>Last night</h2><button class="link" data-tab-go="log">See log</button></div>' +
@@ -353,13 +374,22 @@
   }
 
   function vInsights() {
-    var d = done(), m = model();
+    // Same source as the Tonight tab (plan()), so the two always agree.
+    var d = done(), p = plan(), lm = model();
     var html = '<h1>Insights</h1>';
+    var wakeLbl = minToLabel(wakeTargetMin()), big, detail;
+    {
+      big = fmtDur(p.hours * 60);
+      var bed = ' For a ' + wakeLbl + ' wake-up, aim for bed by ' + minToLabel(p.bedMin) + '.';
+      if (p.source === 'default') detail = 'A default of ' + DEFAULT_HOURS + ' hours until you’ve logged ' + AVG_FROM_NIGHTS + ' nights, then the average of your best-rated nights, then the team model from ' + MIN_NIGHTS + '. ' + p.n + ' logged so far.' + bed;
+      else if (p.source === 'early') detail = 'The average time asleep on your ' + p.top + ' best-rated night' + (p.top === 1 ? '' : 's') + '. A rough early guess. ' + (p.need ? moreNights(p.need) : '') + bed;
+      else if (p.source === 'model') detail = 'The team model’s recommended time asleep, based on your ' + p.n + ' nights.' + bed;
+      else detail = 'The average time asleep on your ' + lm.top + ' best-rated nights.' + bed;
+    }
     html += '<div class="card hi"><p class="eyebrow amber">Your sweet spot</p>' +
-      '<p class="big" style="font-size:44px">' + (m.ready ? fmtDur(m.hours * 60) : '—') + '</p>' +
-      '<p class="small soft">' + (m.ready
-        ? 'The average time asleep on your ' + m.top + ' best-rated nights. For a ' + minToLabel(wakeTargetMin()) + ' wake-up, aim for bed by ' + minToLabel(wakeTargetMin() - Math.round(m.hours * 12) * 5) + '.'
-        : 'Log ' + (MIN_NIGHTS - m.n) + ' more night' + (MIN_NIGHTS - m.n === 1 ? '' : 's') + ' to see your sweet spot. ' + m.n + ' logged so far.') + '</p></div>';
+      '<p class="big" style="font-size:44px" id="sweetSpot">' + big + '</p>' +
+      '<p class="small soft">' + esc(detail) + '</p>' +
+      '<p class="xs muted" id="sweetSource">' + esc(sourceLabel(p.source)) + '</p></div>';
     if (!d.length) return html;
     function bars(title, rows) {
       return '<div class="card"><h2>' + title + '</h2>' + rows.map(function (r) {
@@ -380,7 +410,7 @@
       { label: '1 snooze', test: function (s) { return s === 1; } },
       { label: '2 or more', test: function (s) { return s >= 2; } }
     ]));
-    html += '<div class="card"><h2>How this works</h2><p class="small soft" style="line-height:1.5">Each night records when you went to sleep, when you woke up, how many times you snoozed, and your 1 to 10 check-in. Tonight’s bedtime comes from the team’s model, which learns from your nights (it falls back to a simple baseline when offline). Your sweet spot above is just the average of your best-rated nights.</p></div>';
+    html += '<div class="card"><h2>How this works</h2><p class="small soft" style="line-height:1.5">Each night records when you went to sleep, when you woke up, how many times you snoozed, and your 1 to 10 check-in. Once you’ve logged 5 nights, tonight’s bedtime and your sweet spot both come from the team’s model, which learns from your nights. Before that, it starts at a default of 8 hours, becomes a simple average of your best-rated nights from your 3rd night, and switches to the model at 5. If the server can’t be reached, both fall back to that average. The charts below are plain averages of your own logged nights.</p></div>';
     return html;
   }
 
