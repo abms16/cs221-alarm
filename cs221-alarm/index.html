@@ -222,6 +222,7 @@
   }
 
   // ---------- model (baseline; the team model can replace this) ----------
+  var MIN_HEALTHY_HOURS = 7, MIN_GOOD_RATING = 7;   // phone-only average is replaced by the 8h default if BOTH are missed
   var MIN_NIGHTS = 5, DEFAULT_HOURS = 8, AVG_FROM_NIGHTS = 3;   // 0-2 nights: 8h default; 3-4: average of best; 5+: model
   function model() {
     var d = done();
@@ -238,7 +239,8 @@
     var sorted = d.slice().sort(function (a, b) { return b.rating - a.rating; });
     var top = sorted.slice(0, Math.ceil(sorted.length / 2));
     var hrs = top.reduce(function (s, n) { return s + hoursOf(n); }, 0) / top.length;
-    return { hours: Math.min(10.5, Math.max(6, hrs)), top: top.length, n: d.length };
+    var rating = top.reduce(function (s, n) { return s + n.rating; }, 0) / top.length;
+    return { hours: Math.min(10.5, Math.max(6, hrs)), rawHours: hrs, rating: rating, top: top.length, n: d.length };
   }
   // What "Plan tonight" shows: the server's recommendation when we have one for the current
   // wake-up time and this phone's nights are all uploaded, otherwise the local baseline.
@@ -262,6 +264,15 @@
       if (e && pn >= AVG_FROM_NIGHTS) { out.hours = e.hours; out.top = e.top; out.bedMin = wakeTargetMin() - Math.round(e.hours * 12) * 5; out.source = 'early'; }
       else { out.hours = DEFAULT_HOURS; out.bedMin = wakeTargetMin() - DEFAULT_HOURS * 60; out.source = 'default'; }
     }
+    // Guard: a phone-only average (3-4 nights, or the offline fallback) that is under the healthy minimum
+    // AND came from nights that weren't well rated is not a good recommendation, so use the 8h default.
+    if (out.source === 'early' || out.source === 'local' || out.source === 'local-pending') {
+      var g = topAverage();
+      if (g && g.rawHours < MIN_HEALTHY_HOURS && g.rating < MIN_GOOD_RATING) {
+        out.hours = DEFAULT_HOURS; out.bedMin = wakeTargetMin() - DEFAULT_HOURS * 60;
+        out.source = 'guard'; out.guardRating = g.rating;
+      }
+    }
     return out;
   }
   // Tells the user (and the team, while testing) which calculation produced the bedtime.
@@ -270,6 +281,7 @@
       'model': 'Source: team model',
       'early': 'Source: phone-only average of your nights so far (not the model)',
       'default': 'Source: default of 8 hours (until you log ' + AVG_FROM_NIGHTS + ' nights)',
+      'guard': 'Source: default of 8 hours (your best nights were short and not well rated)',
       'local': 'Source: phone-only average (server not used)',
       'local-pending': 'Source: phone-only average (uploading changes first)'
     })[src];
@@ -319,7 +331,7 @@
       '<div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       '<div class="stat"><span class="xs muted">Time asleep</span><b>' + fmtDur(m.hours * 60) + '</b></div>' +
       '<div class="stat"><span class="xs muted">Based on</span><b>' + (m.source === 'default' ? 'Default' : m.n + ' night' + (m.n === 1 ? '' : 's')) + '</b></div></div>' +
-      (m.ready ? '' : '<p class="small soft">' + (m.source === 'early' ? 'An early guess: the average time asleep on your ' + m.top + ' best-rated night' + (m.top === 1 ? '' : 's') + '. ' : '') + (m.need ? moreNights(m.need) : '') + '</p>') + '</div>';
+      (m.ready && m.source !== 'guard' ? '' : '<p class="small soft">' + (m.source === 'guard' ? 'Your best-rated nights were under ' + MIN_HEALTHY_HOURS + ' hours and only averaged ' + m.guardRating.toFixed(1) + ' / 10 rested, so the 8-hour default is shown for now. ' : '') + (m.source === 'early' ? 'An early guess: the average time asleep on your ' + m.top + ' best-rated night' + (m.top === 1 ? '' : 's') + '. ' : '') + (m.need ? moreNights(m.need) : '') + '</p>') + '</div>';
     html += '<button class="btn" data-act="bed">Going to bed</button>';
     if (last) {
       html += '<div class="card"><div class="row"><h2>Last night</h2><button class="link" data-tab-go="log">See log</button></div>' +
@@ -381,7 +393,8 @@
     {
       big = fmtDur(p.hours * 60);
       var bed = ' For a ' + wakeLbl + ' wake-up, aim for bed by ' + minToLabel(p.bedMin) + '.';
-      if (p.source === 'default') detail = 'A default of ' + DEFAULT_HOURS + ' hours until you’ve logged ' + AVG_FROM_NIGHTS + ' nights, then the average of your best-rated nights, then the team model from ' + MIN_NIGHTS + '. ' + p.n + ' logged so far.' + bed;
+      if (p.source === 'guard') detail = 'Your best-rated nights were under ' + MIN_HEALTHY_HOURS + ' hours and only averaged ' + p.guardRating.toFixed(1) + ' / 10 rested, so the 8-hour default is shown instead of that average.' + bed;
+      else if (p.source === 'default') detail = 'A default of ' + DEFAULT_HOURS + ' hours until you’ve logged ' + AVG_FROM_NIGHTS + ' nights, then the average of your best-rated nights, then the team model from ' + MIN_NIGHTS + '. ' + p.n + ' logged so far.' + bed;
       else if (p.source === 'early') detail = 'The average time asleep on your ' + p.top + ' best-rated night' + (p.top === 1 ? '' : 's') + '. A rough early guess. ' + (p.need ? moreNights(p.need) : '') + bed;
       else if (p.source === 'model') detail = 'The team model’s recommended time asleep, based on your ' + p.n + ' nights.' + bed;
       else detail = 'The average time asleep on your ' + lm.top + ' best-rated nights.' + bed;
