@@ -271,6 +271,10 @@
       if (g && g.rawHours < MIN_HEALTHY_HOURS && g.rating < MIN_GOOD_RATING) {
         out.hours = DEFAULT_HOURS; out.bedMin = wakeTargetMin() - DEFAULT_HOURS * 60;
         out.source = 'guard'; out.guardRating = g.rating;
+      } else if (out.hours < MIN_HEALTHY_HOURS) {
+        // Never recommend less than the healthy minimum for adults, even when your own nights were shorter.
+        out.rawAvgHours = g ? g.rawHours : out.hours;
+        out.hours = MIN_HEALTHY_HOURS; out.bedMin = wakeTargetMin() - MIN_HEALTHY_HOURS * 60; out.raised = true;
       }
     }
     return out;
@@ -331,7 +335,7 @@
       '<div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       '<div class="stat"><span class="xs muted">Time asleep</span><b>' + fmtDur(m.hours * 60) + '</b></div>' +
       '<div class="stat"><span class="xs muted">Based on</span><b>' + (m.source === 'default' ? 'Default' : m.n + ' night' + (m.n === 1 ? '' : 's')) + '</b></div></div>' +
-      (m.ready && m.source !== 'guard' ? '' : '<p class="small soft">' + (m.source === 'guard' ? 'Your best-rated nights were under ' + MIN_HEALTHY_HOURS + ' hours and only averaged ' + m.guardRating.toFixed(1) + ' / 10 rested, so the 8-hour default is shown for now. ' : '') + (m.source === 'early' ? 'An early guess: the average time asleep on your ' + m.top + ' best-rated night' + (m.top === 1 ? '' : 's') + '. ' : '') + (m.need ? moreNights(m.need) : '') + '</p>') + '</div>';
+      (m.ready && m.source !== 'guard' && !m.raised ? '' : '<p class="small soft">' + (m.source === 'guard' ? 'Your best-rated nights were under ' + MIN_HEALTHY_HOURS + ' hours and only averaged ' + m.guardRating.toFixed(1) + ' / 10 rested, so the 8-hour default is shown for now. ' : '') + (m.source === 'early' ? 'An early guess: the average time asleep on your ' + m.top + ' best-rated night' + (m.top === 1 ? '' : 's') + '. ' : '') + (m.raised ? 'That average was under ' + MIN_HEALTHY_HOURS + ' hours, so we show the ' + MIN_HEALTHY_HOURS + '-hour healthy minimum instead. ' : '') + (m.need ? moreNights(m.need) : '') + '</p>') + '</div>';
     html += '<button class="btn" data-act="bed">Going to bed</button>';
     if (last) {
       html += '<div class="card"><div class="row"><h2>Last night</h2><button class="link" data-tab-go="log">See log</button></div>' +
@@ -395,6 +399,7 @@
       var bed = ' For a ' + wakeLbl + ' wake-up, aim for bed by ' + minToLabel(p.bedMin) + '.';
       if (p.source === 'guard') detail = 'Your best-rated nights were under ' + MIN_HEALTHY_HOURS + ' hours and only averaged ' + p.guardRating.toFixed(1) + ' / 10 rested, so the 8-hour default is shown instead of that average.' + bed;
       else if (p.source === 'default') detail = 'A default of ' + DEFAULT_HOURS + ' hours until you’ve logged ' + AVG_FROM_NIGHTS + ' nights, then the average of your best-rated nights, then the team model from ' + MIN_NIGHTS + '. ' + p.n + ' logged so far.' + bed;
+      else if (p.raised) detail = 'Your best-rated nights averaged under ' + MIN_HEALTHY_HOURS + ' hours, so we show the ' + MIN_HEALTHY_HOURS + '-hour healthy minimum instead. ' + (p.need ? moreNights(p.need) : '') + bed;
       else if (p.source === 'early') detail = 'The average time asleep on your ' + p.top + ' best-rated night' + (p.top === 1 ? '' : 's') + '. A rough early guess. ' + (p.need ? moreNights(p.need) : '') + bed;
       else if (p.source === 'model') detail = 'The team model’s recommended time asleep, based on your ' + p.n + ' nights.' + bed;
       else detail = 'The average time asleep on your ' + lm.top + ' best-rated nights.' + bed;
