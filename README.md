@@ -28,46 +28,19 @@ Each completed night becomes one row in the team's Google Sheet (tab `nights`):
 
 To train the model, use File › Download › CSV in the Sheet.
 
-## Architecture
+## Running this app
+To see the deployed version of this code please visit https://cs221-alarm.onrender.com/.
 
-- `index.html`: the whole app (HTML, CSS, vanilla JavaScript, no build step), hosted on Vercel.
-- `apps-script/Code.gs`: a Google Apps Script web app that reads and writes the Google Sheet.
-- On the phone, the participant code, wake-up time and tonight's in-progress night are kept in the browser's local storage. Changes made offline are queued and uploaded when the phone is back online.
+From there enter a participant code (self-selected).
 
-## Setup
+To log nights you may either toggle GOING TO BED / I'M AWAKE on the TONIGHT page or add nights manually on the Insights page. The recommended amount of sleep outputted is determined with the following thresholds:
 
-### 1. Google Sheet backend (about 5 minutes, once)
+| Days Logged | Other Conditions | Recommendation |
+|---|---|---|
+|< 2 days||8 hour recommended minimum, Message to log more days|
+|3-4 days|Sleep avg < 7 hours; avg rested score < 7|8 hour default recommended minimum|
+|3-4 days|Sleep avg < 7 hours; avg rested score >= 7|7 hour adult minimum|
+|3-4 days|Sleep avg > 7 hours|Average score|
+|5+ days||Model Output|
 
-1. Create a new Google Sheet, for example "CS221 Adaptive Alarm data".
-2. Go to **Extensions › Apps Script**. Delete the sample code, paste in all of `apps-script/Code.gs`, and save.
-3. Click **Deploy › New deployment**. Choose the gear icon › **Web app**, then set:
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-4. Click **Deploy**, approve the permissions (choose your account, then Advanced › Go to project), and copy the **Web app URL**. It ends in `/exec`.
-5. In `index.html`, replace `PASTE_YOUR_APPS_SCRIPT_URL_HERE` with that URL. Then commit.
 
-If you later change `Code.gs`, use **Deploy › Manage deployments › Edit › New version**, so the URL stays the same.
-
-### 2. Hosting on Vercel (about 5 minutes, once)
-
-1. Sign up at vercel.com with GitHub. The free Hobby plan is enough.
-2. **Add New › Project**, then import this repository.
-3. Leave all settings as they are (Framework preset: Other, no build command), and click **Deploy**.
-
-Every push to `main` redeploys the app automatically.
-
-### 3. On a phone
-
-Open the Vercel link in Safari, then tap Share › **Add to Home Screen**. Open it from the home screen icon and enter your participant code.
-
-The home screen app and Safari keep separate storage on iPhone, so enter your code in whichever one you use.
-
-## Limitations
-
-- **No ringing:** a web app cannot ring while the phone is locked, so users set their iPhone Clock alarm to the app's wake-up time. A native alarm (iOS AlarmKit) or a Shortcuts integration is planned.
-- **Open endpoint:** the Apps Script endpoint has no login. Anyone with its URL could add rows under any participant code. That is acceptable for a small class study, and is discussed in the report's ethical considerations.
-
-## Team
-
-- Akemi: UI and frontend
-- Lawrence, Angela: backend, data and model
