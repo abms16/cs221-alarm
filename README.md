@@ -33,7 +33,7 @@ To see the deployed version of this code please visit https://cs221-alarm.onrend
 
 From there enter a participant code (self-selected).
 
-To log nights you may either toggle GOING TO BED / I'M AWAKE on the TONIGHT page or add nights manually on the Insights page. The recommended amount of sleep outputted is determined with the following thresholds:
+To log nights you may either toggle GOING TO BED / I'M AWAKE on the TONIGHT page or add nights manually on the INSIGHTS page. The recommended amount of sleep outputted is determined with the following thresholds:
 
 | Days Logged | Other Conditions | Recommendation |
 |---|---|---|
